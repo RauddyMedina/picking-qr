@@ -307,6 +307,82 @@
       line-height: 1.6;
     }
     .camera-denied strong { color: var(--amber); }
+
+    /* ── Manual Input ── */
+    .manual-section {
+      width: 100%;
+      padding: 0 4px;
+    }
+
+    .manual-divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 4px 0;
+      padding: 0 4px;
+    }
+    .manual-divider::before,
+    .manual-divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+    .manual-divider span {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      white-space: nowrap;
+    }
+
+    .manual-form {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .manual-input {
+      flex: 1;
+      padding: 14px 16px;
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      font-size: 16px;
+      font-weight: 600;
+      outline: none;
+      transition: border-color 0.2s;
+      -webkit-appearance: none;
+    }
+    .manual-input::placeholder {
+      color: var(--text-dim);
+      font-weight: 400;
+    }
+    .manual-input:focus {
+      border-color: var(--gold);
+    }
+
+    .manual-btn {
+      padding: 14px 20px;
+      background: var(--gold);
+      color: var(--bg);
+      font-family: 'Inter', sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.1s, background 0.2s;
+    }
+    .manual-btn:active { background: var(--gold-dark); transform: scale(0.95); }
+    .manual-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
   </style>
 </head>
 <body>
@@ -325,6 +401,13 @@
       <label id="fallback-label" for="file-input">📁 O selecciona una foto del QR</label>
     </div>
     <input type="file" id="file-input" accept="image/*" capture="environment">
+    <div class="manual-section">
+      <div class="manual-divider"><span>o ingresa el número</span></div>
+      <form class="manual-form" id="manual-form" onsubmit="buscarManual(event)">
+        <input type="text" class="manual-input" id="manual-input" placeholder="N° SubOrden del fleje" inputmode="numeric" autocomplete="off">
+        <button type="submit" class="manual-btn" id="manual-btn">BUSCAR</button>
+      </form>
+    </div>
   </div>
 
   <!-- ═══ Loading View ═══ -->
@@ -353,8 +436,14 @@
     <div class="error-icon">❌</div>
     <div class="error-msg" id="error-msg"></div>
     <div class="error-detail" id="error-detail"></div>
-    <button class="btn-primary" onclick="escanearOtro()">🔄 Intentar de nuevo</button>
-    <button class="btn-ghost" id="btn-foto-error" onclick="document.getElementById('file-input').click()">📁 Seleccionar foto</button>
+    <div class="manual-section" style="max-width:468px;margin-top:16px">
+      <div class="manual-divider"><span>ingresa el número manualmente</span></div>
+      <form class="manual-form" onsubmit="buscarManual(event)">
+        <input type="text" class="manual-input" placeholder="N° SubOrden" inputmode="numeric" autocomplete="off">
+        <button type="submit" class="manual-btn">BUSCAR</button>
+      </form>
+    </div>
+    <button class="btn-ghost" onclick="escanearOtro()" style="margin-top:12px">📷 Volver al escáner</button>
   </div>
 
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -643,8 +732,38 @@
 
     function escanearOtro() {
       document.getElementById('loading-text').textContent = 'Leyendo QR…';
+      // Limpiar inputs manuales
+      var inputs = document.querySelectorAll('.manual-input');
+      for (var i = 0; i < inputs.length; i++) inputs[i].value = '';
       mostrarVista('scanner-view');
       reanudarCamara();
+    }
+
+    /* ──────── Manual SO input ──────── */
+    function buscarManual(e) {
+      e.preventDefault();
+      var form = e.target;
+      var input = form.querySelector('.manual-input');
+      var soNumber = input.value.trim();
+
+      if (!soNumber) {
+        input.focus();
+        return;
+      }
+
+      // Limpiar: si pegaron texto con "SubOrden", extraer el número
+      var extracted = extraerSO(soNumber);
+      if (extracted) {
+        soNumber = extracted;
+      } else if (!/^\d+$/.test(soNumber)) {
+        // Si no es solo dígitos y no se pudo extraer, mostrar error
+        input.style.borderColor = 'var(--red)';
+        setTimeout(function() { input.style.borderColor = ''; }, 1500);
+        return;
+      }
+
+      detenerCamara();
+      buscarEnSistema(soNumber);
     }
 
     /* ──────── Helpers ──────── */
