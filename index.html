@@ -383,6 +383,36 @@
       opacity: 0.4;
       cursor: not-allowed;
     }
+
+    /* ── Mode Tabs (Escanear / Escribir) ── */
+    .mode-tabs {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 468px;
+    }
+    .mode-tab {
+      flex: 1;
+      padding: 14px 12px;
+      font-size: 15px;
+      font-family: 'Inter', sans-serif;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      border: 2px solid var(--border);
+      background: transparent;
+      color: var(--text-dim);
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .mode-tab.active {
+      background: var(--surface-light);
+      color: var(--gold);
+      border-color: var(--gold);
+    }
+    .mode-tab:active { opacity: 0.8; }
+    .mode-content { display: none; width: 100%; }
+    .mode-content.active { display: flex; flex-direction: column; gap: 16px; }
   </style>
 </head>
 <body>
@@ -390,23 +420,33 @@
 
   <!-- ═══ Scanner View ═══ -->
   <div id="scanner-view" class="view active">
-    <div id="reader-wrapper">
-      <div id="reader"></div>
+    <div class="mode-tabs">
+      <button type="button" class="mode-tab active" id="tab-camera" onclick="mostrarModoCamara()">📷 ESCANEAR</button>
+      <button type="button" class="mode-tab" id="tab-manual" onclick="mostrarModoManual()">⌨️ ESCRIBIR</button>
     </div>
-    <div class="scan-instructions">
-      <div class="scan-icon">📷</div>
-      Apunta la cámara al <strong>QR del fleje</strong>
+
+    <div class="mode-content active" id="mode-camera">
+      <div id="reader-wrapper">
+        <div id="reader"></div>
+      </div>
+      <div class="scan-instructions">
+        <div class="scan-icon">📷</div>
+        Apunta la cámara al <strong>QR del fleje</strong>
+      </div>
+      <div id="fallback-section">
+        <label id="fallback-label" for="file-input">📁 O selecciona una foto del QR</label>
+      </div>
+      <input type="file" id="file-input" accept="image/*" capture="environment">
     </div>
-    <div id="fallback-section">
-      <label id="fallback-label" for="file-input">📁 O selecciona una foto del QR</label>
-    </div>
-    <input type="file" id="file-input" accept="image/*" capture="environment">
-    <div class="manual-section">
-      <div class="manual-divider"><span>o ingresa el número</span></div>
-      <form class="manual-form" id="manual-form" onsubmit="buscarManual(event)">
-        <input type="text" class="manual-input" id="manual-input" placeholder="N° SubOrden del fleje" inputmode="numeric" autocomplete="off">
-        <button type="submit" class="manual-btn" id="manual-btn">BUSCAR</button>
-      </form>
+
+    <div class="mode-content" id="mode-manual">
+      <div class="manual-section">
+        <div class="manual-divider"><span>Ingresa el N° SubOrden</span></div>
+        <form class="manual-form" id="manual-form" onsubmit="buscarManual(event)">
+          <input type="text" class="manual-input" id="manual-input" placeholder="N° SubOrden del fleje" inputmode="numeric" autocomplete="off">
+          <button type="submit" class="manual-btn" id="manual-btn">BUSCAR</button>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -502,32 +542,46 @@
     }
 
     function detenerCamara() {
-      if (scanner && scanning) {
-        scanner.stop().then(function() {
-          scanning = false;
-        }).catch(function() {
-          scanning = false;
-        });
+      if (!scanner) { scanning = false; return; }
+      try {
+        if (scanning) {
+          scanner.stop().then(function() {
+            try { scanner.clear(); } catch(e) {}
+            scanner = null;
+            scanning = false;
+          }).catch(function() {
+            try { scanner.clear(); } catch(e) {}
+            scanner = null;
+            scanning = false;
+          });
+        } else {
+          try { scanner.clear(); } catch(e) {}
+          scanner = null;
+        }
+      } catch(e) {
+        scanner = null;
+        scanning = false;
       }
     }
 
     function reanudarCamara() {
-      if (!scanner) { iniciarCamara(); return; }
-      if (scanning) return;
-
-      var viewWidth = Math.min(window.innerWidth - 32, 468);
-      var qrSize = Math.floor(viewWidth * 0.65);
-
-      scanner.start(
-        { facingMode: 'environment' },
-        { fps: 12, qrbox: { width: qrSize, height: qrSize }, aspectRatio: 1.0 },
-        function(decodedText) { onQRDetected(decodedText); },
-        function() {}
-      ).then(function() {
-        scanning = true;
-      }).catch(function() {
-        mostrarFallbackCamara();
-      });
+      if (scanner) {
+        try {
+          if (scanning) {
+            scanner.stop().catch(function() {}).then(function() {
+              try { scanner.clear(); } catch(e) {}
+              scanner = null;
+              scanning = false;
+              iniciarCamara();
+            });
+            return;
+          }
+          try { scanner.clear(); } catch(e) {}
+        } catch(e) {}
+        scanner = null;
+      }
+      scanning = false;
+      iniciarCamara();
     }
 
     /* ──────── QR detected from camera ──────── */
@@ -692,25 +746,50 @@
       var titulo = document.getElementById('productos-titulo');
       lista.innerHTML = '';
 
-      if (result.productos && result.productos.length > 0) {
-        titulo.textContent = result.productos.length + ' producto(s) asociado(s)';
-        result.productos.forEach(function(p) {
-          var card = document.createElement('div');
-          card.className = 'producto-card';
-          card.innerHTML =
-            '<div class="producto-nombre">' + escapeHtml(p.nombre || '—') + '</div>' +
-            '<div class="producto-meta">' +
-              '<div class="meta-item"><span class="meta-label">SKU</span>' +
-              '<span class="meta-value">' + escapeHtml(p.sku || '—') + '</span></div>' +
-              '<div class="meta-item"><span class="meta-label">Cantidad</span>' +
-              '<span class="cantidad-badge">' + escapeHtml(p.cantidad || '—') + '</span></div>' +
-            '</div>';
-          lista.appendChild(card);
+      if (result.multiRoute && result.rutas && result.rutas.length > 1) {
+        // Múltiples rutas: mostrar selector
+        titulo.textContent = 'Este SubOrden tiene ' + result.rutas.length + ' rutas — elige la tuya';
+        result.rutas.forEach(function(r) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-primary';
+          btn.style.marginTop = '8px';
+          btn.textContent = '🚚 Ruta ' + r.idRuta + ' — ' + r.productos.length + ' producto(s)';
+          btn.onclick = (function(ruta) {
+            return function() { renderProductosDeRuta(ruta.idRuta, ruta.productos); };
+          })(r);
+          lista.appendChild(btn);
         });
+        if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+        mostrarVista('result-view');
+      } else if (result.productos && result.productos.length > 0) {
+        renderProductosDeRuta(result.rutaId, result.productos);
       } else {
         titulo.textContent = 'Sin productos en BASE DATOS OPL';
+        if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+        mostrarVista('result-view');
       }
+    }
 
+    function renderProductosDeRuta(rutaId, productos) {
+      var lista  = document.getElementById('productos-lista');
+      var titulo = document.getElementById('productos-titulo');
+      lista.innerHTML = '';
+      var prefijo = rutaId && rutaId !== 'SIN_RUTA' ? ('Ruta ' + rutaId + ' · ') : '';
+      titulo.textContent = prefijo + productos.length + ' producto(s) asociado(s)';
+      productos.forEach(function(p) {
+        var card = document.createElement('div');
+        card.className = 'producto-card';
+        card.innerHTML =
+          '<div class="producto-nombre">' + escapeHtml(p.nombre || '—') + '</div>' +
+          '<div class="producto-meta">' +
+            '<div class="meta-item"><span class="meta-label">SKU</span>' +
+            '<span class="meta-value">' + escapeHtml(p.sku || '—') + '</span></div>' +
+            '<div class="meta-item"><span class="meta-label">Cantidad</span>' +
+            '<span class="cantidad-badge">' + escapeHtml(p.cantidad || '—') + '</span></div>' +
+          '</div>';
+        lista.appendChild(card);
+      });
       if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
       mostrarVista('result-view');
     }
@@ -732,11 +811,36 @@
 
     function escanearOtro() {
       document.getElementById('loading-text').textContent = 'Leyendo QR…';
-      // Limpiar inputs manuales
       var inputs = document.querySelectorAll('.manual-input');
       for (var i = 0; i < inputs.length; i++) inputs[i].value = '';
+      // Resetear al modo cámara
+      document.getElementById('tab-camera').classList.add('active');
+      document.getElementById('tab-manual').classList.remove('active');
+      document.getElementById('mode-camera').classList.add('active');
+      document.getElementById('mode-manual').classList.remove('active');
       mostrarVista('scanner-view');
       reanudarCamara();
+    }
+
+    /* ──────── Mode toggle (Escanear / Escribir) ──────── */
+    function mostrarModoCamara() {
+      document.getElementById('tab-camera').classList.add('active');
+      document.getElementById('tab-manual').classList.remove('active');
+      document.getElementById('mode-camera').classList.add('active');
+      document.getElementById('mode-manual').classList.remove('active');
+      reanudarCamara();
+    }
+
+    function mostrarModoManual() {
+      document.getElementById('tab-manual').classList.add('active');
+      document.getElementById('tab-camera').classList.remove('active');
+      document.getElementById('mode-manual').classList.add('active');
+      document.getElementById('mode-camera').classList.remove('active');
+      detenerCamara();
+      setTimeout(function() {
+        var inp = document.getElementById('manual-input');
+        if (inp) inp.focus();
+      }, 100);
     }
 
     /* ──────── Manual SO input ──────── */
